@@ -1,10 +1,10 @@
-
+// FIX: Define interfaces and enums used across the application.
 export interface Product {
-    id: string; // PLU or Barcode
+    id: string; // PLU code
     name: string;
     price: number;
-    category: 'Padaria' | 'Hortífrutícolas' | 'Talho/Charcutaria' | 'Bebidas' | 'Cesta Básica' | 'Outros';
-    byWeight?: boolean; // If true, quantity can be a decimal
+    category: string;
+    byWeight?: boolean; // For items sold by weight
 }
 
 export interface CartItem extends Product {
@@ -12,11 +12,11 @@ export interface CartItem extends Product {
 }
 
 export enum PaymentMethod {
-    Cash = 'Numerário',
-    Card = 'TPA / Multicaixa',
-    QRCode = 'QR Code Express',
-    Reference = 'Referência MCX',
-    Mixed = 'Pagamento Misto',
+    Cash = 'Dinheiro',
+    Card = 'Multibanco',
+    QRCode = 'QR Code',
+    Mixed = 'Misto',
+    Reference = 'Referência'
 }
 
 export enum PaymentStatus {
@@ -26,9 +26,6 @@ export enum PaymentStatus {
     WaitingForTPA,
     ProcessingTPA,
     WaitingForQR,
-    WaitingForReference,
-    MixedPaymentCash,
-    MixedPaymentCard,
     Success,
     Failed,
 }

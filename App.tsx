@@ -1,15 +1,20 @@
+// FIX: Provide full implementation for the main App component.
 import React, { useState, useCallback } from 'react';
-import { CartItem, Product } from './types';
-import { PRODUCTS, IVA_RATE } from './constants';
+import LoginScreen from './components/LoginScreen';
 import VirtualReceipt from './components/VirtualReceipt';
-import QuickFunctions from './components/QuickFunctions';
 import KeypadPanel from './components/KeypadPanel';
+import QuickFunctions from './components/QuickFunctions';
 import ProductSearchModal from './components/ProductSearchModal';
 import QuantityModal from './components/QuantityModal';
 import PaymentModal from './components/PaymentModal';
 import ReviewModal from './components/ReviewModal';
+import SupervisorModal from './components/SupervisorModal';
+import { CartItem, Product } from './types';
+import { PRODUCTS, IVA_RATE } from './constants';
 
 const App = () => {
+    // App State
+    const [currentUser, setCurrentUser] = useState<string | null>(null);
     const [cartItems, setCartItems] = useState<CartItem[]>([]);
     const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
     const [inputValue, setInputValue] = useState('');
@@ -17,13 +22,38 @@ const App = () => {
     // Modal States
     const [isSearchModalOpen, setSearchModalOpen] = useState(false);
     const [isQuantityModalOpen, setQuantityModalOpen] = useState(false);
-    const [itemForQuantity, setItemForQuantity] = useState<Product | CartItem | null>(null);
     const [isReviewModalOpen, setReviewModalOpen] = useState(false);
     const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
+    const [isSupervisorModalOpen, setSupervisorModalOpen] = useState(false);
+    
+    // State for modals
+    const [itemForQuantity, setItemForQuantity] = useState<Product | CartItem | null>(null);
+    const [supervisorAction, setSupervisorAction] = useState<{ description: string, onAuthorize: () => void } | null>(null);
 
-    // Customer Info
+    // Customer info for receipt
     const [nif, setNif] = useState('');
     const [customerName, setCustomerName] = useState('');
+
+    // Derived State
+    const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+    const iva = subtotal * IVA_RATE;
+    const total = subtotal + iva;
+
+    // Handlers
+    const handleLoginSuccess = (user: string) => {
+        setCurrentUser(user);
+    };
+
+    const handleLogout = () => {
+        setSupervisorAction({
+            description: "Terminar Sessão",
+            onAuthorize: () => {
+                resetSale();
+                setCurrentUser(null);
+            }
+        });
+        setSupervisorModalOpen(true);
+    };
 
     const resetSale = useCallback(() => {
         setCartItems([]);
@@ -33,36 +63,11 @@ const App = () => {
         setCustomerName('');
     }, []);
 
-    const handleAddItem = useCallback((product: Product, quantity: number) => {
-        const existingItemIndex = cartItems.findIndex(item => item.id === product.id && !item.byWeight);
-        
-        if (existingItemIndex !== -1 && !product.byWeight) {
-            // Update quantity for existing item (if not by weight)
-            const updatedCart = [...cartItems];
-            updatedCart[existingItemIndex].quantity += quantity;
-            setCartItems(updatedCart);
-        } else {
-            // Add new item
-            const newItem: CartItem = { ...product, quantity };
-            setCartItems(prev => [...prev, newItem]);
-        }
-        setQuantityModalOpen(false);
-        setItemForQuantity(null);
-        setInputValue('');
-    }, [cartItems]);
-
-    const handleProductLookup = useCallback((product: Product) => {
-        if (product.byWeight) {
-            setItemForQuantity(product);
-            setQuantityModalOpen(true);
-        } else {
-            handleAddItem(product, 1);
-        }
-    }, [handleAddItem]);
-    
     const handleKeypadInput = (value: string) => {
         if (value === '.') {
-            // This is handled by QuantityModal now, keypad here is just for PLU
+            if (!inputValue.includes('.')) {
+                setInputValue(prev => prev + value);
+            }
             return;
         }
         setInputValue(prev => prev + value);
@@ -72,114 +77,144 @@ const App = () => {
         setInputValue('');
     };
 
+    const addProductToCart = (product: Product, quantity: number) => {
+        const newItem: CartItem = { ...product, quantity };
+        setCartItems(prev => {
+            const newCart = [...prev, newItem];
+            setSelectedItemIndex(newCart.length - 1);
+            return newCart;
+        });
+    };
+    
+    const updateProductInCart = (index: number, newQuantity: number) => {
+        setCartItems(prev => {
+            const newCart = [...prev];
+            newCart[index].quantity = newQuantity;
+            return newCart;
+        })
+    }
+
     const handleKeypadEnter = () => {
         if (!inputValue) return;
+
         const product = PRODUCTS.find(p => p.id === inputValue);
         if (product) {
-            handleProductLookup(product);
+            setItemForQuantity(product);
+            setQuantityModalOpen(true);
         } else {
-            alert(`Produto com PLU "${inputValue}" não encontrado.`);
+            console.warn(`Product with PLU ${inputValue} not found.`);
         }
         setInputValue('');
     };
 
-    const handleSelectItem = (index: number) => {
-        setSelectedItemIndex(index === selectedItemIndex ? null : index);
-    };
-    
     const handleSelectProductFromSearch = (product: Product) => {
         setSearchModalOpen(false);
-        // Always ask for quantity, even if not by weight, for better UX
         setItemForQuantity(product);
         setQuantityModalOpen(true);
     };
 
-    const confirmQuantity = (quantity: number) => {
+    const handleQuantityConfirm = (quantity: number) => {
         if (itemForQuantity) {
-            if ('quantity' in itemForQuantity) { // Editing existing item
-                const updatedCart = [...cartItems];
-                if(selectedItemIndex !== null) {
-                    updatedCart[selectedItemIndex].quantity = quantity;
-                    setCartItems(updatedCart);
-                    setSelectedItemIndex(null);
-                }
-            } else { // Adding new item
-                handleAddItem(itemForQuantity, quantity);
+            if ('quantity' in itemForQuantity && selectedItemIndex !== null) {
+                updateProductInCart(selectedItemIndex, quantity)
+            } else { 
+                addProductToCart(itemForQuantity as Product, quantity);
             }
         }
         setQuantityModalOpen(false);
         setItemForQuantity(null);
     };
 
-    const handleVoidItem = () => {
+    const handleEditItem = () => {
         if (selectedItemIndex !== null) {
-            setCartItems(prev => prev.filter((_, index) => index !== selectedItemIndex));
-            setSelectedItemIndex(null);
-        }
-    };
-
-    const handleChangeQuantity = () => {
-        if (selectedItemIndex !== null) {
-            setItemForQuantity(cartItems[selectedItemIndex]);
+            const item = cartItems[selectedItemIndex];
+            setItemForQuantity(item);
             setQuantityModalOpen(true);
         }
     };
-
-    const handleOpenPaymentFlow = () => {
-        if (cartItems.length > 0) {
-            setReviewModalOpen(true);
+    
+    const handleDeleteItem = () => {
+        if (selectedItemIndex !== null) {
+            setSupervisorAction({
+                description: `Remover "${cartItems[selectedItemIndex].name}"`,
+                onAuthorize: () => {
+                    setCartItems(prev => prev.filter((_, i) => i !== selectedItemIndex));
+                    setSelectedItemIndex(null);
+                }
+            })
+            setSupervisorModalOpen(true);
         }
     };
 
-    const handleConfirmReview = () => {
-        setReviewModalOpen(false);
-        setPaymentModalOpen(true);
-    };
-
-    const handlePaymentSuccess = useCallback(() => {
-        // Here you would normally print the receipt, save transaction, etc.
-        console.log("Payment successful! Starting new sale.");
+    const handleDiscount = () => {
+        if (selectedItemIndex !== null) {
+            setSupervisorAction({
+                description: `Aplicar desconto em "${cartItems[selectedItemIndex].name}"`,
+                onAuthorize: () => {
+                   alert('Funcionalidade de desconto a ser implementada!');
+                }
+            })
+            setSupervisorModalOpen(true);
+        }
+    }
+    
+    const handlePaymentSuccess = () => {
         setPaymentModalOpen(false);
         resetSale();
-    }, [resetSale]);
-
-    const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
-    const iva = subtotal * IVA_RATE;
-    const total = subtotal + iva;
+    };
     
+    if (!currentUser) {
+        return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+    }
+
     return (
-        <div className="bg-gray-900 text-white h-screen w-screen flex flex-col font-sans overflow-hidden">
-            <header className="bg-gray-800 shadow-md p-4">
-                <h1 className="text-2xl font-bold">TuzoPOS - Ponto de Venda</h1>
+        <div className="bg-gray-900 text-white h-screen flex flex-col p-4 font-sans">
+            <header className="flex justify-between items-center pb-3 mb-3 border-b border-gray-700">
+                <div className="text-2xl font-bold">
+                    Tuzo<span className="text-blue-400">POS</span>
+                </div>
+                <div className="flex items-center gap-4">
+                    <div className="text-right">
+                        <div className="font-semibold">{currentUser}</div>
+                        <div className="text-xs text-gray-400">Operador</div>
+                    </div>
+                    <button onClick={handleLogout} className="bg-red-600 hover:bg-red-500 p-2 rounded-md">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
+                    </button>
+                </div>
             </header>
-            <main className="flex-grow p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 h-[calc(100vh-68px)]">
-                <div className="lg:col-span-5 h-full">
+
+            <main className="flex-grow grid grid-cols-12 grid-rows-6 gap-4 overflow-hidden">
+                <div className="col-span-7 row-span-6">
                     <VirtualReceipt 
                         cartItems={cartItems} 
                         selectedItemIndex={selectedItemIndex}
-                        onSelectItem={handleSelectItem}
+                        onSelectItem={setSelectedItemIndex}
                     />
                 </div>
-                <div className="lg:col-span-3 h-full">
-                     <QuickFunctions 
-                        onSearch={() => setSearchModalOpen(true)}
-                        onChangeQuantity={handleChangeQuantity}
-                        onVoidItem={handleVoidItem}
-                        isItemSelected={selectedItemIndex !== null}
-                    />
-                </div>
-                <div className="lg:col-span-4 h-full">
-                    <KeypadPanel
+                <div className="col-span-5 row-span-4">
+                    <KeypadPanel 
                         onInput={handleKeypadInput}
                         onEnter={handleKeypadEnter}
                         onClear={handleKeypadClear}
-                        onPayment={handleOpenPaymentFlow}
+                        onPayment={() => setReviewModalOpen(true)}
                         inputValue={inputValue}
                         isCartEmpty={cartItems.length === 0}
                     />
                 </div>
+                <div className="col-span-5 row-span-2">
+                   <QuickFunctions 
+                        onSearch={() => setSearchModalOpen(true)}
+                        onEdit={handleEditItem}
+                        onDelete={handleDeleteItem}
+                        onDiscount={handleDiscount}
+                        onSuspend={() => alert('Funcionalidade de suspender a ser implementada!')}
+                        onManager={() => alert('Funcionalidade de gerente a ser implementada!')}
+                        isItemSelected={selectedItemIndex !== null}
+                   />
+                </div>
             </main>
-            
+
             <ProductSearchModal 
                 isOpen={isSearchModalOpen}
                 onClose={() => setSearchModalOpen(false)}
@@ -188,18 +223,15 @@ const App = () => {
 
             <QuantityModal 
                 isOpen={isQuantityModalOpen}
-                onClose={() => {
-                    setQuantityModalOpen(false);
-                    setItemForQuantity(null);
-                }}
-                onConfirm={confirmQuantity}
+                onClose={() => { setQuantityModalOpen(false); setItemForQuantity(null); }}
+                onConfirm={handleQuantityConfirm}
                 item={itemForQuantity}
             />
 
-            <ReviewModal 
+            <ReviewModal
                 isOpen={isReviewModalOpen}
                 onClose={() => setReviewModalOpen(false)}
-                onConfirm={handleConfirmReview}
+                onConfirm={() => { setReviewModalOpen(false); setPaymentModalOpen(true); }}
                 cartItems={cartItems}
                 subtotal={subtotal}
                 iva={iva}
@@ -209,13 +241,26 @@ const App = () => {
                 customerName={customerName}
                 setCustomerName={setCustomerName}
             />
-            
-            <PaymentModal
+
+            <PaymentModal 
                 isOpen={isPaymentModalOpen}
                 onClose={() => setPaymentModalOpen(false)}
                 onPaymentSuccess={handlePaymentSuccess}
                 totalAmount={total}
             />
+
+            {supervisorAction && (
+                <SupervisorModal
+                    isOpen={isSupervisorModalOpen}
+                    onClose={() => { setSupervisorModalOpen(false); setSupervisorAction(null); }}
+                    onAuthorize={() => {
+                        supervisorAction.onAuthorize();
+                        setSupervisorModalOpen(false);
+                        setSupervisorAction(null);
+                    }}
+                    actionDescription={supervisorAction.description}
+                />
+            )}
         </div>
     );
 };

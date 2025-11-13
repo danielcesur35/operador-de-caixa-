@@ -42,6 +42,11 @@ const PrintPreviewModal = (props: PrintPreviewModalProps) => {
                     unit: 'px',
                     format: [canvas.width, canvas.height]
                 });
+                
+                // Set a title for the PDF, which browsers often use as the default filename
+                pdf.setProperties({
+                    title: `Recibo-TuzoPOS-${Date.now()}`
+                });
 
                 pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
                 pdf.output('dataurlnewwindow'); // Open PDF in a new browser tab
