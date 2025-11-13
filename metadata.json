@@ -1,0 +1,5 @@
+{
+  "name": "TUZOLEX POS",
+  "description": "A modern, fast, and intuitive Point of Sale (POS) system designed for the Angolan supermarket TUZOLEX. It features a touch-friendly interface for quick transaction processing, tailored payment methods for the Angolan market, and a streamlined user experience for cashiers.",
+  "requestFramePermissions": []
+}
